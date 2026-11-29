@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Космофлот Онлайн</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>html,body{margin:0;height:100%;background:#03040c;overflow:hidden;touch-action:none}canvas{display:block;width:100%;height:100%}</style>
+</head><body><canvas id="c"></canvas>
+<script>
+const tg=window.Telegram&&Telegram.WebApp;
+if(tg){tg.ready();tg.expand();try{tg.disableVerticalSwipes()}catch(e){}}
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');let W,H,D;
+function rs(){D=devicePixelRatio||1;W=innerWidth;H=innerHeight;cv.width=W*D;cv.height=H*D}
+addEventListener('resize',rs);rs();
+
+const NAMES={nose:'Нос',lg:'Лев. пушка',rg:'Прав. пушка',la:'Лев. броня',ra:'Прав. броня',shield:'Щит',engine:'Двигатель',hull:'Корпус'};
+const WP=[['Пулемёт','#ffe14d'],['Лазер','#ff4d4d'],['Плазма','#c26bff'],['Ракеты','#ff9100']];
+const SB={nose:60,lg:150,rg:150,la:100,ra:100,shield:120,engine:100,hull:80},MAXL=12;
+const cost=(k,l)=>Math.round(SB[k]*Math.pow(l+1,1.5));
+const BTN={nose:[0,-36],lg:[-27,-9],rg:[27,-9],la:[-35,12],ra:[35,12],shield:[0,-14],hull:[0,9],engine:[0,32]};
+const MOBLV={scout:{nose:2},frig:{nose:4,lg:3,rg:3,la:5,ra:5}},MOBHP={scout:60,frig:240};
+const COL={me:['#cfd8dc','#546e7a'],other:['#80cbc4','#00695c'],scout:['#c62828','#4a0e0e'],frig:['#7b1fa2','#2a0a40']};
+
+let status='Подключение…';
+if(!CanvasRenderingContext2D.prototype.roundRect)CanvasRenderingContext2D.prototype.roundRect=function(x,y,w,h){this.rect(x,y,w,h)};
+let uid;try{uid=localStorage.uid||(localStorage.uid=Math.random().toString(36).slice(2))}catch(e){uid=Math.random().toString(36).slice(2)}
+addEventListener('error',e=>{status='Ошибка: '+e.message});
+
+let launchAt=0,ws,me=null,mode='hangar',S={p:{},m:{},b:[],on:0,top:[]};
+function conn(){
+  if(!/^https?:$/.test(location.protocol)||!location.host){status='Нет сервера. Откройте игру через Telegram-бота (после запуска на Render).';return}
+  try{ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host)}catch(e){status='Не удалось подключиться';setTimeout(conn,3000);return}
+  ws.onopen=()=>ws.send(JSON.stringify({t:'join',init:tg?tg.initData:'',uid}));
+  ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.t==='s')snap(m)};
+  ws.onclose=()=>{status='Связь потеряна, переподключение…';me=null;setTimeout(conn,1500)};
+}
+const send=o=>ws&&ws.readyState===1&&ws.send(JSON.stringify(o));
+function sync(store,arr){
+  const seen={};
+  for(const a of arr){const o=store[a[0]]||(store[a[0]]={x:a[2],y:a[3],a:a[4]});
+    o.n=a[1];o.tx=a[2];o.ty=a[3];o.ta=a[4];o.hp=a[5];o.dead=a[6];o.lv=a[7];o.thr=a[8];seen[a[0]]=1}
+  for(const k in store)if(!seen[k])delete store[k];
+}
+function snap(m){me=m.me;S.on=m.on;S.top=m.top;S.b=m.b;sync(S.p,m.p);sync(S.m,m.m)}
+conn();
+
+function ship(lv,col,thr){
+  const pl=l=>l>=9?'#ffd54f':l>=5?'#90caf9':l>=1?'#9e9e9e':null;
+  if(thr>.05)for(const x of[-5,5]){ctx.fillStyle='#ffab40';ctx.beginPath();ctx.moveTo(x-2.5,22);
+    ctx.lineTo(x,30+thr*(10+(lv.engine||0))*(.7+Math.random()*.3));ctx.lineTo(x+2.5,22);ctx.fill()}
+  ctx.fillStyle=col[1];
+  for(const s of[-1,1]){ctx.beginPath();ctx.moveTo(s*7,-6);ctx.lineTo(s*26,16);ctx.lineTo(s*24,20);ctx.lineTo(s*9,16);ctx.fill()}
+  for(const[k,s]of[['la',-1],['ra',1]]){const c=pl(lv[k]||0);
+    if(c){ctx.fillStyle=c;ctx.beginPath();ctx.moveTo(s*14,2);ctx.lineTo(s*27,17);ctx.lineTo(s*25,21);ctx.lineTo(s*12,12);ctx.fill()}}
+  ctx.fillStyle=col[0];ctx.beginPath();ctx.moveTo(0,-32);ctx.lineTo(7,-14);ctx.lineTo(9,10);ctx.lineTo(7,22);
+  ctx.lineTo(-7,22);ctx.lineTo(-9,10);ctx.lineTo(-7,-14);ctx.fill();
+  ctx.fillStyle=pl(lv.hull||0)||col[1];ctx.fillRect(-1.5,-20,3,34);
+  ctx.fillStyle='#455a64';for(const x of[-5,5])ctx.fillRect(x-3,17,6,6);
+  for(const[k,g]of[['nose',[0,-30]],['lg',[-14,2]],['rg',[14,2]]]){const l=lv[k]||0;
+    if(l>0){ctx.fillStyle=WP[Math.min(3,((l-1)/3)|0)][1];ctx.fillRect(g[0]-1.5,g[1]-8,3,10)}}
+  ctx.fillStyle='#4dd0e1';ctx.beginPath();ctx.ellipse(0,-8,3,6,0,0,7);ctx.fill();
+  if((lv.shield||0)>0){ctx.strokeStyle=`rgba(64,196,255,${.15+lv.shield*.03})`;ctx.lineWidth=1;ctx.beginPath();ctx.arc(0,0,38,0,7);ctx.stroke()}
+}
+const txt=(s,x,y,c='#fff',f=13,al='center')=>{ctx.fillStyle=c;ctx.font=f+'px sans-serif';ctx.textAlign=al;ctx.fillText(s,x,y)};
+
+const ctl={wheel:0,thr:0,fire:0},ptr={};let wprev=0;
+const WX=()=>95,WY=()=>H-110,R=68;
+const LX=()=>W-38,LY0=()=>H-250,LY1=()=>H-60,FX=()=>W-112,FY=()=>H-90;
+const sc=()=>Math.min(W/84,H/160);
+cv.addEventListener('pointerdown',e=>{
+  const x=e.clientX,y=e.clientY;
+  if(mode==='hangar'){
+    if(!me)return;
+    if(x>W/2-110&&x<W/2+110&&y>H-80&&y<H-24){mode='space';send({t:'launch'});launchAt=Date.now();return}
+    const s=sc(),cx=W/2,cy=H*.42;
+    for(const k in BTN)if(Math.hypot(x-(cx+BTN[k][0]*s),y-(cy+BTN[k][1]*s))<24){send({t:'up',s:k});return}
+    return;
+  }
+  if(x<110&&y<50){mode='hangar';send({t:'dock'});ctl.thr=0;ctl.fire=0;return}
+  if(Math.hypot(x-WX(),y-WY())<R+25){ptr[e.pointerId]='w';wprev=Math.atan2(y-WY(),x-WX())}
+  else if(x>W-85&&y>LY0()-30){ptr[e.pointerId]='l';lever(y)}
+  else if(Math.hypot(x-FX(),y-FY())<55){ptr[e.pointerId]='f';ctl.fire=1}
+});
+const lever=y=>ctl.thr=Math.max(0,Math.min(1,(LY1()-y)/(LY1()-LY0())));
+cv.addEventListener('pointermove',e=>{
+  const t=ptr[e.pointerId];if(!t)return;
+  if(t==='w'){const a=Math.atan2(e.clientY-WY(),e.clientX-WX());let d=a-wprev;
+    d=Math.atan2(Math.sin(d),Math.cos(d));ctl.wheel=Math.max(-2.4,Math.min(2.4,ctl.wheel+d));wprev=a}
+  if(t==='l')lever(e.clientY);
+});
+const up=e=>{if(ptr[e.pointerId]==='f')ctl.fire=0;delete ptr[e.pointerId]};
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',up);
+setInterval(()=>{if(mode==='space')send({t:'in',turn:ctl.wheel/2.4,thr:ctl.thr,fire:ctl.fire})},66);
+
+const stars=Array.from({length:110},()=>({x:Math.random(),y:Math.random(),s:Math.random()*1.6+.4}));
+const ang=(a,b)=>{let d=b-a;return Math.atan2(Math.sin(d),Math.cos(d))};
+function bg(cx,cy){
+  ctx.fillStyle='#03040c';ctx.fillRect(0,0,W,H);ctx.fillStyle='#fff';
+  for(const s of stars){const x=((s.x*3000-cx*s.s*.25)%W+W)%W,y=((s.y*3000-cy*s.s*.25)%H+H)%H;ctx.globalAlpha=s.s/2.2;ctx.fillRect(x,y,s.s,s.s)}
+  ctx.globalAlpha=1;
+}
+function hangar(){
+  bg(0,0);
+  const s=sc(),cx=W/2,cy=H*.42;
+  txt('🚀 АНГАР — улучшай корабль кнопками «+»',W/2,26,'#9fb0ff',14);
+  if(!me){txt(status,W/2,H/2,'#fff',14);return}
+  txt(`💰 ${me.coins}    ☠ ${me.kills}    👥 онлайн: ${S.on}`,W/2,50,'#ffd75e',15);
+  ctx.save();ctx.translate(cx,cy);ctx.scale(s,s);ship(me.lv,COL.me,.5);ctx.restore();
+  for(const k in BTN){
+    const px=cx+BTN[k][0]*s,py=cy+BTN[k][1]*s,l=me.lv[k],c=cost(k,l),max=l>=MAXL,ok=!max&&me.coins>=c;
+    ctx.fillStyle=max?'#546e7a':ok?'#00c853':'#37474f';ctx.beginPath();ctx.arc(px,py,18,0,7);ctx.fill();
+    ctx.strokeStyle='#fff8';ctx.lineWidth=1.5;ctx.stroke();
+    txt(max?'★':'+',px,py+7,'#fff',22);
+    const isG=k==='nose'||k==='lg'||k==='rg';
+    const nm=isG&&l>0?WP[Math.min(3,((l-1)/3)|0)][0]:NAMES[k];
+    txt(`${nm} ур.${l}`,px,py+31,'#cfd8ff',10.5);
+    txt(max?'макс':'💰'+c,px,py+43,ok?'#69f0ae':'#90a4ae',10.5);
+  }
+  ctx.fillStyle='#ff6d00';ctx.beginPath();ctx.roundRect(W/2-110,H-80,220,56,16);ctx.fill();
+  txt('🚀 В КОСМОС',W/2,H-44,'#fff',20);
+}
+function space(){
+  const mp=me&&S.p[me.id],cx=mp?mp.x:1500,cy=mp?mp.y:1500;
+  if(!Object.values(ptr).includes('w'))ctl.wheel*=.9;
+  bg(cx,cy);
+  ctx.save();ctx.translate(W/2-cx,H/2-cy);
+  ctx.strokeStyle='#ffffff10';ctx.lineWidth=1;
+  for(let g=Math.floor((cx-W/2)/250)*250;g<cx+W/2;g+=250){ctx.beginPath();ctx.moveTo(g,cy-H/2);ctx.lineTo(g,cy+H/2);ctx.stroke()}
+  for(let g=Math.floor((cy-H/2)/250)*250;g<cy+H/2;g+=250){ctx.beginPath();ctx.moveTo(cx-W/2,g);ctx.lineTo(cx+W/2,g);ctx.stroke()}
+  ctx.strokeStyle='#ff5252';ctx.lineWidth=4;ctx.strokeRect(0,0,3000,3000);
+  for(const b of S.b){ctx.fillStyle=b[2];ctx.beginPath();ctx.arc(b[0],b[1],3.2,0,7);ctx.fill()}
+  const draw=(o,lv,col,scl,name,hpf)=>{
+    o.x+=(o.tx-o.x)*.35;o.y+=(o.ty-o.y)*.35;o.a+=ang(o.a,o.ta)*.35;
+    ctx.save();ctx.translate(o.x,o.y);
+    if(name)txt(name,0,-48*scl,'#b2dfdb',12);
+    if(hpf!==undefined){ctx.fillStyle='#0008';ctx.fillRect(-20,-40*scl,40,4);ctx.fillStyle='#ef5350';ctx.fillRect(-20,-40*scl,40*hpf,4)}
+    ctx.rotate(o.a);ctx.scale(scl,scl);ship(lv,col,o.thr||.3);ctx.restore();
+  };
+  for(const id in S.m){const o=S.m[id];draw(o,MOBLV[o.n],COL[o.n],o.n==='frig'?1.6:1,null,o.hp/MOBHP[o.n])}
+  for(const id in S.p){const o=S.p[id];if(o.dead)continue;const mine=me&&id===me.id;draw(o,o.lv,mine?COL.me:COL.other,1,mine?null:o.n)}
+  ctx.restore();
+
+  ctx.fillStyle='#ffffff22';ctx.beginPath();ctx.roundRect(8,8,100,34,10);ctx.fill();txt('⚓ Ангар',58,31,'#fff',14);
+  if(me){
+    ctx.fillStyle='#0008';ctx.fillRect(8,50,150,16);
+    ctx.fillStyle='#e53935';ctx.fillRect(10,52,146*Math.max(0,me.hp)/me.maxHp,6);
+    if(me.maxSh){ctx.fillStyle='#29b6f6';ctx.fillRect(10,60,146*me.sh/me.maxSh,4)}
+    txt(`💰 ${me.coins}  ☠ ${me.kills}`,10,86,'#ffd75e',14,'left');
+    txt(`👥 ${S.on}`,10,104,'#b0bec5',13,'left');
+    S.top.forEach((t,i)=>txt(`${i+1}. ${t[0]} — ${t[1]}`,W-10,22+i*16,'#cfd8dc',12,'right'));
+    if(me.dead)txt('Корабль уничтожен… возрождение',W/2,H/2-80,'#ff8a80',20);
+  }
+  ctx.save();ctx.translate(WX(),WY());
+  ctx.strokeStyle='#8d6e63';ctx.lineWidth=11;ctx.beginPath();ctx.arc(0,0,R-6,0,7);ctx.stroke();
+  ctx.rotate(ctl.wheel);ctx.strokeStyle='#a1887f';ctx.lineWidth=6;
+  for(let i=0;i<8;i++){const a=i*Math.PI/4;ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(Math.cos(a)*(R+10),Math.sin(a)*(R+10));ctx.stroke();
+    ctx.fillStyle='#d7ccc8';ctx.beginPath();ctx.arc(Math.cos(a)*(R+10),Math.sin(a)*(R+10),6,0,7);ctx.fill()}
+  ctx.fillStyle='#ffca28';ctx.beginPath();ctx.arc(0,0,12,0,7);ctx.fill();ctx.restore();
+  txt('ШТУРВАЛ',WX(),WY()+R+30,'#9e9e9e',11);
+  ctx.strokeStyle='#546e7a';ctx.lineWidth=8;ctx.lineCap='round';ctx.beginPath();ctx.moveTo(LX(),LY0());ctx.lineTo(LX(),LY1());ctx.stroke();
+  const ky=LY1()-ctl.thr*(LY1()-LY0());
+  ctx.fillStyle='#ff7043';ctx.beginPath();ctx.arc(LX(),ky,17,0,7);ctx.fill();txt('ТЯГА',LX(),LY0()-14,'#9e9e9e',11);
+  ctx.fillStyle=ctl.fire?'#ff1744':'#b71c1c';ctx.beginPath();ctx.arc(FX(),FY(),42,0,7);ctx.fill();txt('ОГОНЬ',FX(),FY()+5,'#fff',14);
+}
+function frame(){
+  ctx.setTransform(D,0,0,D,0,0);
+  try{
+    if(me&&me.docked&&mode==='space'&&Date.now()-launchAt>1500)mode='hangar';
+    mode==='hangar'?hangar():space();
+  }catch(e){status='Ошибка: '+e.message;ctx.setTransform(D,0,0,D,0,0);txt(status,W/2,H/2,'#ff8a80',13)}
+  requestAnimationFrame(frame);
+}
+frame();
+</script></body></html>
